@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生活区</title>
+ <link rel="stylesheet" href="style.css">
+ <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css">
+</head>
+<body>
+<div id="particles"></div>
+<nav class="nav">
+  <div class="logo"><i class="ri-star-line"></i> My Space</div>
+  <div class="nav-menu">
+    <a href="/index.html">首页</a>
+    <a href="/community.html" class="active">生活区</a>
+    <a href="/admin.html" id="adminLink" style="display:none">管理后台</a>
+    <a href="#" id="loginBtn">登录/注册</a>
+    <a href="#" id="userInfo" style="display:none"><span id="nick"></span></a>
+  </div>
+</nav>
+
+<div class="feed">
+  <h2 class="title">生活区</h2>
+  <div id="newPost">
+    <textarea id="postText" placeholder="分享你的生活..." rows="4"></textarea>
+    <input type="file" id="postMedia" accept="image/*,video/*">
+    <button id="postBtn" class="btn">发布</button>
+  </div>
+  <div id="postList"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/particles.js/2.0.0/particles.min.js"></script>
+<script>
+const TOKEN_KEY = "site_token";
+const ADMIN_ID = "admin001";
+const BAN_WORDS = ["违规","脏话","敏感","政治","暴力","色情","赌博","毒品","weigui","wēiguī"];
+let db = JSON.parse(localStorage.getItem("site_db")) || {users:{},posts:[],guestbook:[],reports:[],appeals:[]};
+function saveDB() {localStorage.setItem("site_db", JSON.stringify(db));}
+let token = localStorage.getItem(TOKEN_KEY)||"";
+let currentUser = db.users[token] || null;
+
+particlesJS("particles",{
+  particles:{number:{value:80},color:{value:["#00f0ff","#7b42f5"]},shape:{type:"circle"},opacity:{value:0.5},size:{value:3},line_linked:{enable:true,color:"#7b42f5",opacity:0.2},move:{enable:true,speed:2}},
+  interactivity:{onhover:{enable:true,mode:"grab"}},retina_detect:true
+});
+
+function hasBan(text) {
+  if (!text) return false;
+  const lower = text.toLowerCase();
+  return BAN_WORDS.some(w => lower.includes(w));
+}
+
+async function checkLogin(){
+  const loginBtn = document.getElementById("loginBtn");
+  const userInfo = document.getElementById("userInfo");
+  const nickEl = document.getElementById("nick");
+  const adminLink = document.getElementById("adminLink");
+  currentUser = db.users[token] || null;
+  if(!currentUser){loginBtn.style.display="inline";userInfo.style.display="none";adminLink.style.display="none";return;}
+  loginBtn.style.display="none";userInfo.style.display="inline";nickEl.textContent=currentUser.nick;
+  if(currentUser.uid===ADMIN_ID) adminLink.style.display="inline";
+}
+
+// 发布
+document.getElementById("postBtn").addEventListener("click",async()=>{
+  if(!currentUser) return alert("请先登录");
+  const text=document.getElementById("postText").value.trim();
+  const file=document.getElementById("postMedia").files[0];
+  if(!text&&!file) return alert("请输入内容或上传文件");
+  if(hasBan(text)) return alert("含违规内容，无法发布");
+  if(currentUser.status==="banned"||currentUser.banUntil>Date.now()) return alert("账号被禁言");
+  const id="p"+Date.now();
+  const mediaUrl=file?URL.createObjectURL(file):"";
+  db.posts.unshift({
+    id,uid:currentUser.uid,nick:currentUser.nick,text,media:mediaUrl,
+    mediaType:mediaUrl?(mediaUrl.includes("video")?"video":"image"):"",
+    likes:0,time:new Date().toLocaleString(),comments:[]
+  });
+  saveDB();
+  alert("发布成功");
+  document.getElementById("postText").value="";document.getElementById("postMedia").value="";
+  loadPosts();
+});
+
+// 加载帖子
+async function loadPosts(){
+  const list=document.getElementById("postList");
+  list.innerHTML="";
+  if(!db.posts.length){list.innerHTML="<p>暂无帖子</p>";return;}
+  db.posts.forEach(p=>{
+    const div=document.createElement("div");div.className="post";
+    let mediaHtml="";
+    if(p.mediaType==="image") mediaHtml=`<img class="post-media" src="${p.media}" alt="">`;
+    if(p.mediaType==="video") mediaHtml=`<video class="post-media" controls src="${p.media}"></video>`;
+    let commentHtml="";
+    p.comments.forEach(c=>{
+      commentHtml+=`
+        <div class="comment-item" data-cid="${c.cid}">
+          <strong>${c.nick}</strong>：${c.text}
+          ${c.replyTo?'<span class="reply">回复楼中楼</span>':''}
+        </div>
+      `;
+    });
+    div.innerHTML=`
+      <div><strong>${p.nick}</strong> <small>${p.time}</small></div>
+      <div>${p.text||""}</div>
+      ${mediaHtml}
+      <div>
+        <span class="like" data-pid="${p.id}"><i class="ri-heart-line"></i> ${p.likes}</span>
+        <span class="comment" data-pid="${p.id}"><i class="ri-chat-1-line"></i> 评论</span>
+        <span class="share"><i class="ri-share-line"></i> 分享</span>
+        <span class="follow" data-uid="${p.uid}"><i class="ri-user-add-line"></i> 关注</span>
+        <span class="msg" data-uid="${p.uid}"><i class="ri-message-line"></i> 私信</span>
+        <span class="report" data-pid="${p.id}" data-uid="${p.uid}"><i class="ri-flag-line"></i> 举报</span>
+      </div>
+      <div class="comment-list">${commentHtml}</div>
+      <div class="comment-input" style="display:flex;gap:8px;margin-top:8px">
+        <input type="text" class="comment-text" data-pid="${p.id}" placeholder="写评论...">
+        <button class="btn btn-sm comment-send" data-pid="${p.id}">发送</button>
+      </div>
+    `;
+    list.appendChild(div);
+  });
+  bindPostEvents();
+}
+
+function bindPostEvents(){
+  // 点赞
+  document.querySelectorAll(".like").forEach(el=>el.addEventListener("click",async()=>{
+    if(!currentUser) return alert("请先登录");
+    const pid=el.dataset.pid;
+    const p=db.posts.find(x=>x.id===pid);
+    if(p) p.likes+=1;
+    saveDB();
+    loadPosts();
+  }));
+  // 评论
+  document.querySelectorAll(".comment-send").forEach(el=>el.addEventListener("click",async()=>{
+    if(!currentUser) return alert("请先登录");
+    const pid=el.dataset.pid;
+    const input=document.querySelector(`.comment-text[data-pid="${pid}"]`);
+    const text=input.value.trim();
+    if(!text) return;
+    if(hasBan(text)) return alert("含违规内容，无法发布");
+    const p=db.posts.find(x=>x.id===pid);
+    if(!p) return;
+    p.comments.push({cid:"c"+Date.now(),uid:currentUser.uid,nick:currentUser.nick,text,replyTo:null,time:new Date().toLocaleString()});
+    saveDB();
+    input.value="";
+    loadPosts();
+  }));
+  // 举报
+  document.querySelectorAll(".report").forEach(el=>el.addEventListener("click",async()=>{
+    if(!currentUser) return alert("请先登录");
+    const pid=el.dataset.pid;
+    const targetUid=el.dataset.uid;
+    const reason=prompt("举报理由：");
+    if(!reason) return;
+    db.reports.push({rid:"r"+Date.now(),type:"post",content:pid,reporter:currentUser.uid,target:targetUid,reason,time:new Date().toLocaleString(),status:"pending"});
+    saveDB();
+    alert("举报成功");
+  }));
+}
+
+checkLogin();
+loadPosts();
+</script>
+</body>
+</html>
